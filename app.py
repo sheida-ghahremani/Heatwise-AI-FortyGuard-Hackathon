@@ -553,6 +553,9 @@ else:
     for _, _, edge in base_graph.edges(data=True):
         edge["temperature_c"] += temp_shift
     shade_meta = {"solar_elevation_deg": 55.0, "solar_azimuth_deg": 180.0}
+if data_source == "FortyGuard College Station data" and study_area == "TAMU Campus" and activity in ("Walking", "Jogging"):
+    from heatwise.pedestrian_links import restore_tamu_pedestrian_links
+    base_graph = restore_tamu_pedestrian_links(base_graph, requested_at, snapshot.path, float(wind))
 base_graph, albedo_meta = apply_osm_surface_albedo(base_graph)
 weather = DemoWeather(temperature, float(humidity), wind)
 graph = prepare_graph(
