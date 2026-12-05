@@ -56,7 +56,7 @@ def _context_text(routes: Iterable[RouteResult], profile: UserProfile,
                     "clothing": profile.clothing.value,
                     "clothing_clo": profile.summer_clothing_clo},
         "weather": {"relative_humidity_pct": humidity_pct, "wind_10m_mps": wind_mps},
-        "routing_objective": "segment PET exposure for this selected profile",
+        "routing_objective": "UTCI excess above 26 C" if any(r.routing_weight == "utci_heat_cost" for r in routes) else "segment PET exposure for this selected profile",
         "routes": [{
             "name": r.name, "distance_km": round(r.distance_m / 1000, 3),
             "duration_min": round(r.duration_min, 3),
@@ -73,22 +73,23 @@ def _context_text(routes: Iterable[RouteResult], profile: UserProfile,
 
 
 def _local_answer(question: str, routes: list[RouteResult], profile: UserProfile) -> str:
+    index = "UTCI" if any(r.routing_weight == "utci_heat_cost" for r in routes) else "PET"
     persian = any("\u0600" <= char <= "\u06ff" for char in question)
     if persian:
         rows = [f"{r.name}: {r.duration_min:.1f} دقیقه، {r.distance_m/1000:.2f} کیلومتر، "
                 f"سایه {r.shade_pct:.1f}٪، PET میانگین {r.average_pet_c:.1f} درجه و "
-                f"بار PET برابر {r.pet_exposure_load:.1f} درجه‌دقیقه." for r in routes]
+                f"بار PET برابر {r.pet_exposure_load:.1f} و بار UTCI برابر {r.utci_exposure_load:.1f} درجه‌دقیقه." for r in routes]
         return (f"این نتایج برای گروه سنی {profile.age_group.value}، فعالیت {profile.activity.value} "
                 f"و لباس {profile.summer_clothing_clo:.1f} clo محاسبه شده‌اند.\n\n" +
-                "\n\n".join(rows) + "\n\nمسیر کم‌خطر بار تجمعی PET بالاتر از ۲۹ درجه را "
+                "\n\n".join(rows) + f"\n\nشاخص انتخاب مسیر {index} است. مسیر کم‌خطر بار تجمعی همین شاخص را "
                 "کمینه می‌کند؛ مسیر متعادل زمان و همین بار را ترکیب می‌کند. UTCI جداگانه "
                 "و بدون ضریب سن گزارش می‌شود. این مقایسه تضمین ایمنی یا توصیهٔ پزشکی نیست.")
     rows = [f"{r.name}: {r.duration_min:.1f} min, {r.distance_m/1000:.2f} km, "
             f"{r.shade_pct:.1f}% shade, mean PET {r.average_pet_c:.1f} C and PET load "
-            f"{r.pet_exposure_load:.1f} C-min." for r in routes]
+            f"{r.pet_exposure_load:.1f} C-min; UTCI load {r.utci_exposure_load:.1f} C-min." for r in routes]
     return (f"For age {profile.age_group.value}, {profile.activity.value.lower()} and "
             f"{profile.summer_clothing_clo:.1f} clo:\n\n" + "\n\n".join(rows) +
-            "\n\nThe lowest-risk alternative (Lowest Heat Risk) minimizes accumulated PET excess above 29 C for this "
+            f"\n\nRouting index: {index}. The lowest-risk alternative minimizes accumulated excess above the selected index threshold for this "
             "profile. Balanced trades travel time against that same load. UTCI remains "
             "a separate environmental index with no age coefficient. Heat-stress "
             "categories should still be considered; these routes do not guarantee safety.")
@@ -104,12 +105,16 @@ def _valid_explanation(answer: str) -> bool:
 def answer_question(question: str, routes: list[RouteResult], profile: UserProfile,
                     origin: str, destination: str, humidity_pct: float,
                     wind_mps: float) -> tuple[str, str]:
+    selected_utci = any(r.routing_weight == "utci_heat_cost" for r in routes)
+    system_prompt = SYSTEM_PROMPT
+    if selected_utci:
+        system_prompt = SYSTEM_PROMPT.replace("Lowest Heat Risk minimizes summed segment PET excess above 29 C times minutes", "Lowest Heat Risk minimizes summed UTCI excess above 26 C times minutes").replace("0.04 times that PET load", "0.04 times that UTCI load").replace("time versus personalized PET exposure", "time versus UTCI exposure").replace("time versus PET trade-off", "time versus UTCI trade-off")
     context = _context_text(routes, profile, origin, destination, humidity_pct, wind_mps)
     groq_key = os.getenv("GROQ_API_KEY")
     if groq_key:
         model = os.getenv("HEATWISE_ASSISTANT_MODEL", "openai/gpt-oss-120b")
         payload = {"model": model,
-                   "messages": [{"role": "system", "content": SYSTEM_PROMPT},
+                   "messages": [{"role": "system", "content": system_prompt},
                                 {"role": "user", "content": f"CALCULATED DATA\n{context}\n\nQUESTION\n{question}"}],
                    "max_completion_tokens": 2048, "temperature": 0.2}
         if model.startswith("openai/gpt-oss"):
@@ -133,7 +138,7 @@ def answer_question(question: str, routes: list[RouteResult], profile: UserProfi
             response = requests.post("https://api.openai.com/v1/responses",
                 headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
                 json={"model": os.getenv("OPENAI_MODEL", "gpt-5.6-luna"),
-                      "instructions": SYSTEM_PROMPT,
+                      "instructions": system_prompt,
                       "input": f"CALCULATED DATA\n{context}\n\nQUESTION\n{question}",
                       "max_output_tokens": 2048}, timeout=45)
             if response.ok:
