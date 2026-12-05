@@ -691,7 +691,7 @@ with tab_compare:
     comparison_rows = []
     for route in routes:
         row = {key: value for key, value in asdict(route).items() if key != "nodes"}
-        row.update({"study_area": study_area, "origin": origin_name, "destination": destination_name,
+        row.update({"optimization_index": routing_metric, "study_area": study_area, "origin": origin_name, "destination": destination_name,
                     "age_group": age, "activity": activity, "clothing": clothing,
                     "environmental_time": requested_at.isoformat() if data_source == "FortyGuard College Station data" else "simulated",
                     "data_source": data_source})
@@ -763,7 +763,7 @@ with tab_method:
         "Each network segment uses ASHRAE 55 SolarCal to estimate mean radiant temperature and "
         "UTCI to combine air temperature, mean radiant temperature, relative humidity, "
         "and 10 m wind. UTCI remains the activity-independent environmental index. The MEMI steady-state "
-        "PET model adds age, activity MET and clothing to every segment. Lowest Heat Risk minimizes accumulated segment PET excess above 29 °C; Balanced combines minutes with 0.04 times this PET load."
+        "PET model adds age, activity MET and clothing to every segment. Each index has independent routes: Lowest Heat Risk minimizes UTCI excess above 26 °C or PET excess above 29 °C, according to the selected index. Balanced combines minutes with 0.04 times that same index load."
     )
     st.code("UTCI load = Σ[max(0, UTCI − 26) × duration]\nPersonalized PET load = Σ[max(0, segment PET − 29) × duration]")
     st.info(
