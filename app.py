@@ -572,10 +572,13 @@ graph = prepare_graph(
 )
 origin = nearest_node(graph, origin_coordinate)
 destination = nearest_node(graph, destination_coordinate)
-routes = calculate_routes(graph, origin, destination, profile)
+routing_metric = st.radio("Route optimization index", ["UTCI", "PET"], horizontal=True, help="Each index independently selects its lowest cumulative exposure and balanced route.")
+routes_by_metric = {index: calculate_routes(graph, origin, destination, profile, metric=index) for index in ("UTCI", "PET")}
+routes = routes_by_metric[routing_metric]
+st.caption(f"Routes below are optimized using {routing_metric}. Both UTCI and PET are reported; their loads use separate thresholds (26 °C and 29 °C).")
 
 tab_map, tab_3d, tab_compare, tab_relief, tab_planner, tab_chat, tab_method, tab_utci = st.tabs(
-    ["Route map", "3D Urban Heat", "Compare routes", "Cooling & parks", "Planner dashboard", "Ask HeatWise AI", "How it works", "UTCI route maps"]
+    ["Route map", "3D Urban Heat", "Compare routes", "Cooling & parks", "Planner dashboard", "Ask HeatWise AI", "How it works", "UTCI & PET maps and burden"]
 )
 with tab_map:
     selected_name = st.radio("Show route", [r.name for r in routes], horizontal=True)
@@ -645,8 +648,10 @@ with tab_map:
     fastest = routes[0]
     if selected.name == "Lowest Heat Risk":
         difference = selected.duration_min - fastest.duration_min
-        reduction = 100 * (fastest.heat_score - selected.heat_score) / max(fastest.heat_score, 1)
-        st.success(f"This route reduces modeled personalized PET exposure by {reduction:.0f}% for about {difference:.1f} additional minutes.")
+        base_load = fastest.utci_exposure_load if routing_metric == "UTCI" else fastest.pet_exposure_load
+        selected_load = selected.utci_exposure_load if routing_metric == "UTCI" else selected.pet_exposure_load
+        reduction = 100 * (base_load - selected_load) / max(base_load, 1e-9)
+        st.success(f"This route reduces modeled {routing_metric} excess load by {reduction:.0f}% for about {difference:.1f} additional minutes.")
 
 with tab_3d:
     st.subheader("3D Urban Heat Explorer")
@@ -809,4 +814,4 @@ with tab_planner:
 
 with tab_utci:
     from heatwise.utci_view import render_utci_tab
-    render_utci_tab(graph, routes)
+    render_utci_tab(graph, routes_by_metric)
