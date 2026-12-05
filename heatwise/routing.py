@@ -144,6 +144,7 @@ def prepare_graph(
         data["pet_heat_cost"] = max(0.0, pet - PET_NO_HEAT_STRESS_C) * duration
         data["heat_cost"] = data["pet_heat_cost"]
         data["balanced_cost"] = duration + BALANCED_PET_MINUTES_PER_C_MIN * data["pet_heat_cost"]
+        data["utci_balanced_cost"] = duration + 0.04 * data["utci_heat_cost"]
         data["pet_rh_pct"] = humidity_pct
         data["pet_met"] = profile.metabolic_rate_met
         data["pet_clo"] = profile.summer_clothing_clo
@@ -200,12 +201,15 @@ def _summarize(
 
 def calculate_routes(
     graph: nx.Graph, origin: int, destination: int,
-    profile: UserProfile | None = None, *, via: int | None = None,
+    profile: UserProfile | None = None, *, via: int | None = None, metric: str = "PET",
 ) -> list[RouteResult]:
+    metric = metric.upper()
+    if metric not in {"UTCI", "PET"}:
+        raise ValueError("Routing metric must be UTCI or PET")
     specs = [
         ("Fastest", "duration_min"),
-        ("Lowest Heat Risk", "heat_cost"),
-        ("Balanced", "balanced_cost"),
+        ("Lowest Heat Risk", "utci_heat_cost" if metric == "UTCI" else "pet_heat_cost"),
+        ("Balanced", "utci_balanced_cost" if metric == "UTCI" else "balanced_cost"),
     ]
     results: list[RouteResult] = []
     seen: set[tuple[int, ...]] = set()
